@@ -114,7 +114,6 @@ aside { position: fixed; right: .75rem; top: 48px; width: min(21rem,94vw); backg
 #tocLinks button { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem }
 .tocPercent { flex: none; color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums }
 #tocLinks .numberedSection { padding-inline-start: 1.5rem }
-#drive[data-connected] .syncSetup { display: none }
 #toc { left: 0; right: auto; bottom: 44px; max-height: none; width: min(22rem,88vw); border-radius: 0; border-width: 0 1px 0 0 }
 aside button { display: block; width: 100%; text-align: left; overflow-wrap: anywhere }
 label { display: flex; justify-content: space-between; align-items: center; margin: .7rem 0; gap: .5rem }
@@ -158,7 +157,7 @@ body.focusMode :is(#view,.pageMeasure) { top: max(12px,env(safe-area-inset-top))
 </style>
 <header><button id="libraryButton" aria-current="page">Library</button>
 <button id="contents" hidden title="Contents" aria-label="Contents">Contents</button><span id="titleText"></span>
-<button id="addHeader">Open</button><button id="githubLibraryButton">GitHub books</button><button id="sync" title="GitHub Gist sync">Sync</button><button id="settings" title="Reading settings" aria-label="Reading settings">Aa</button></header>
+<button id="addHeader">Open</button><button id="githubLibraryButton">GitHub books</button><button id="sync" title="GitHub books and reading progress">Sync</button><button id="settings" title="Reading settings" aria-label="Reading settings">Aa</button></header>
 <input id="file" type="file" hidden>
 <section id="home" aria-label="Library">
 <div id="empty"><h1 id="libraryHeading">Your library is empty</h1><p>Drop a book or document here or choose one from your device.</p><button class="primary" id="choose">Open</button></div>
@@ -168,23 +167,7 @@ body.focusMode :is(#view,.pageMeasure) { top: max(12px,env(safe-area-inset-top))
 <main id="view" hidden tabindex="0"></main>
 <button id="exitFocus" type="button" hidden>Exit focus</button>
 <footer id="bar" hidden><span id="pageCount" title="Forward arrow presses remaining / total from the start"></span><input type="range" id="seek" aria-label="Book position" min="0" max="10000"><span id="percent"></span></footer>
-<aside hidden id="drive"><b>GitHub Gist sync</b>
-<div class="syncSetup">
-<p>Folio finds your sync Gist or creates a secret Gist when you connect. Anyone with the Gist link can view the synced book titles and positions.</p>
-<p><a href="https://github.com/settings/tokens/new?description=Folio%20Sync&amp;scopes=gist" target="_blank" rel="noopener noreferrer">Create GitHub token with Gist access</a></p>
-<label>GitHub token <input id="gistToken" type="password" autocomplete="off"></label>
-<p>Use a classic token with the <code>gist</code> scope. Folio saves the token in this browser to reconnect automatically. Disconnecting clears it.</p>
-<button id="connect">Connect</button>
-</div>
-<p id="state" role="status">Not connected</p>
-<button hidden id="now">Sync now</button><button hidden id="stop">Disconnect</button>
-<div class="syncSetup">
-<hr style="border:0;border-top:1px solid var(--rule)">
-<p>Book and document files stay on this device. You can also transfer a reading position manually.</p>
-<button id="backup">Export current position</button><button id="restore">Import position…</button>
-<input hidden type="file" accept=".json,application/json" id="json">
-</div>
-</aside><aside hidden id="toc" aria-label="Contents">
+<aside hidden id="toc" aria-label="Contents">
 <button id="scanContents" aria-pressed="false">Find chapters</button>
 <p id="tocStatus" role="status" hidden></p>
 <div id="tocLinks"></div>
@@ -219,12 +202,12 @@ body.focusMode :is(#view,.pageMeasure) { top: max(12px,env(safe-area-inset-top))
 </aside>
 <dialog id="githubLibraryDialog" aria-labelledby="githubLibraryHeading">
 <div class="githubLibraryHeader">
-<h2 id="githubLibraryHeading">GitHub Library</h2>
+<h2 id="githubLibraryHeading">GitHub Sync</h2>
 <form method="dialog"><button>Close</button></form>
 </div>
 <form id="githubLibraryForm">
-<p>Use a private repository. Create a fine-grained GitHub token for that repository with <b>Contents: Read-only</b>.</p>
-<p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a read-only GitHub token</a></p>
+<p>Use a private repository and one fine-grained token with <b>Contents: Read and write</b> for that repository. Folio saves the token in this browser.</p>
+<p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a GitHub token</a></p>
 <label>Repository <input id="githubLibraryRepo" placeholder="owner/repository" required autocomplete="off" spellcheck="false"></label>
 <label>Token <input id="githubLibraryToken" type="password" required autocomplete="off"></label>
 <button class="primary" id="githubLibraryConnect">Connect</button>
@@ -232,10 +215,15 @@ body.focusMode :is(#view,.pageMeasure) { top: max(12px,env(safe-area-inset-top))
 <p id="githubLibraryStatus" role="status"></p>
 <div id="githubLibraryActions" class="githubLibraryActions" hidden>
 <a id="githubLibraryRepoLink" target="_blank" rel="noopener noreferrer">Manage files on GitHub</a>
-<button id="githubLibraryRefresh">Refresh</button>
+<button id="githubLibraryRefresh">Sync now</button>
+<button id="githubLibraryUpload" hidden>Upload this book</button>
 <button id="githubLibraryDisconnect">Disconnect</button>
 </div>
 <ul id="githubLibraryFiles" aria-label="Books in your private repository"></ul>
+<details><summary>Transfer a reading position manually</summary>
+<button id="backup">Export current position</button><button id="restore">Import position…</button>
+<input hidden type="file" accept=".json,application/json" id="json">
+</details>
 </dialog>
 <dialog id="confirmDialog" aria-labelledby="confirmHeading" aria-describedby="confirmDescription">
 <form method="dialog">
@@ -418,18 +406,18 @@ async function openBook(f, addToLibrary=true, cloudSource=null){
    put(metricsKey,offsets);
  }
  if(version!==openVersion)return;
- book={z,pages,key,lang,rtl,title,mediaTypes,offsets,originalLinks,hasOriginalContents,pdf};
+ book={z,pages,key,lang,rtl,title,mediaTypes,offsets,originalLinks,hasOriginalContents,pdf,file:f,cloudSource};
  loadReadingSettings(key);
  let scanned=get(key+'-contents-v1');
  book.scanned=Array.isArray(scanned)?scanned:null;
  renderContents(get(key+'-contents-enabled')===false?null:book.scanned);
- ui.home.hidden=true;ui.addHeader.hidden=true;ui.githubLibraryButton.hidden=true;ui.libraryButton.removeAttribute('aria-current');document.body.classList.add('reading');for(let e of [view,ui.bar,ui.contents])e.hidden=false;
+ ui.home.hidden=true;ui.addHeader.hidden=true;ui.libraryButton.removeAttribute('aria-current');document.body.classList.add('reading');for(let e of [view,ui.bar,ui.contents])e.hidden=false;
  ui.titleText.textContent=title;document.title=title+' · Folio';
  ui.contents.hidden=Boolean(pdf);
  ui.bar.hidden=Boolean(pdf);
  position=get(key)||{book:key,chapter:0,fraction:0,time:0};
  await show(position.chapter,position.fraction);
- syncGist();
+ syncReadingProgress();
  if(addToLibrary){
    let cover;
    if(coverPath)try{cover=await imageBlob(z,coverPath,mediaTypes)}catch{}
@@ -637,8 +625,7 @@ function progress(){
  ui.percent.textContent=Math.round(100*value)+'%';
  if(!position||position.chapter!==index||Math.abs(position.fraction-r)>0.0001&&Math.abs(position.fraction-r)*extent()>1){
  position={book:book.key,chapter:index,fraction:r,time:Date.now()};put(book.key,position);
- stageReadingPosition();
- queueGistSync();
+ queueReadingSync();
  }
 }
 async function imageBlob(archive,name,mediaTypes){
@@ -888,7 +875,7 @@ function setFocusMode(enabled){
  const fraction=ratio();
  document.body.classList.toggle('focusMode',enabled);
  ui.exitFocus.hidden=!enabled;
- prefs.hidden=toc.hidden=ui.drive.hidden=true;
+ prefs.hidden=toc.hidden=true;
  alignSpreads();
  move(fraction*extent());
  (enabled?view:ui.settings).focus({preventScroll:true});
@@ -914,256 +901,23 @@ window.onkeydown=e=>{
  if(k===' '&&e.target.closest('button,input,select,a'))return;
  if(['ArrowRight','ArrowLeft',' ','PageDown','PageUp'].includes(k)){e.preventDefault();if(k.startsWith('Arrow'))arrow(k==='ArrowRight'?1:-1);else turn(k==='PageUp'||e.shiftKey?-1:1)}
 };
-let connection=null,position=null,delay,syncing=false;
-const gistFilename='folio.json';
-const gistIdPreference='folio-gist-id';
-const gistTokenPreference='folio-gist-token';
-const gistCacheKey=id=>'folio-gist-library-'+id;
-const cachedCatalog=()=>get(gistCacheKey(get(gistIdPreference)))||{};
-
-const {drive,state}=ui;
-ui.sync.onclick=()=>{drive.hidden=!drive.hidden;prefs.hidden=toc.hidden=true};
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#drive,#sync'))drive.hidden=true});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')drive.hidden=true});
+let position=null;
+const oldGistId=get('folio-gist-id');
+const oldCatalogKey='folio-gist-library-'+oldGistId;
+const cachedCatalog=()=>get(oldCatalogKey)||{};
 function valid(v,b){
  return v?.book===b.key&&Number.isInteger(v.chapter)&&v.chapter>=0&&v.chapter<b.pages.length&&Number.isFinite(v.fraction)&&v.fraction>=0&&v.fraction<=1&&Number.isSafeInteger(v.time)
 }
 async function applyPosition(v){
  position=v;put(book.key,v);await show(v.chapter,v.fraction)
 }
-function cleanCatalog(input){
- const catalog={};
- for(const [key,item] of Object.entries(input||{})){
-   if(!/^folio-[a-f0-9]{32}$/.test(key)||!item||!Number.isSafeInteger(item.updated))continue;
-   if(item.removed===true){catalog[key]={updated:item.updated,removed:true};continue}
-   if(typeof item.title!=='string'||!Number.isSafeInteger(item.sections)||item.sections<1)continue;
-   const entry={title:item.title.slice(0,500),author:typeof item.author==='string'?item.author.slice(0,300):'',
-     sections:item.sections,added:Number.isSafeInteger(item.added)?item.added:item.updated,updated:item.updated};
-   if(valid(item.position,{key,pages:{length:entry.sections}})){
-     const {chapter,fraction,time}=item.position;
-     entry.position={book:key,chapter,fraction,time};
-   }
-   catalog[key]=entry;
- }
- return catalog;
-}
-function mergeCatalog(first,second){
- const result={...first};
- for(const [key,incoming] of Object.entries(second)){
-   const existing=result[key];
-   const entry={...(existing&&existing.updated>=incoming.updated?existing:incoming)};
-   if(!entry.removed){
-     const positions=[existing?.position,incoming.position].filter(Boolean).sort((a,b)=>b.time-a.time);
-     if(positions.length)entry.position=positions[0];
-   }
-   result[key]=entry;
- }
- return result;
-}
-const pendingGistChanges=new Map();
-const closureJournalPattern=/^folio-close-[a-f0-9-]{36}\.json$/;
-function stageGistEntry(key,entry){
- if(!connection)return;
- const previous=pendingGistChanges.get(key);
- const updated=mergeCatalog(previous?{[key]:previous}:{},{[key]:entry})[key];
- pendingGistChanges.set(key,updated);
-}
-function stageReadingPosition(){
- if(!connection||!book||!position||book.key!==position.book)return;
- const saved=cachedCatalog()[book.key];
- if(saved?.removed)return;
- stageGistEntry(book.key,{
-   title:book.title,author:saved?.author||'',sections:book.pages.length,
-   added:saved?.added||0,updated:saved?.updated||0,position
- });
-}
-function readClosureJournals(files){
- let changes={};
- for(const [name,file] of Object.entries(files||{})){
-   if(!closureJournalPattern.test(name)||file.truncated||typeof file.content!=='string')continue;
-   try{changes=mergeCatalog(changes,cleanCatalog(JSON.parse(file.content).books))}catch{}
- }
- return changes;
-}
-let closingRequest=null;
-function syncBeforeLeaving(){
- if(progressFrame!==null){
-   cancelAnimationFrame(progressFrame);
-   progressFrame=null;
-   progress();
- }
- if(!connection||!pendingGistChanges.size||closingRequest)return;
- const active=connection;
- let device=get('folio-gist-closure-device');
- if(typeof device!=='string'||!/^[a-f0-9-]{36}$/.test(device)){
-   device=crypto.randomUUID();
-   put('folio-gist-closure-device',device);
- }
- const name='folio-close-'+device+'.json';
- const books=cleanCatalog(Object.fromEntries(pendingGistChanges));
- const content=JSON.stringify({version:1,books});
- const body=JSON.stringify({files:{[name]:{content}}});
- if(new Blob([body]).size>60000){syncGist();return}
- closingRequest=gistRequest(active,{method:'PATCH',body,keepalive:true})
-   .catch(()=>{}).finally(()=>{closingRequest=null});
-}
-function queueGistSync(){
- clearTimeout(delay);
- delay=setTimeout(syncGist,2500);
-}
-async function gistRequest(active,options={},endpoint='/'+active.id){
- const response=await fetch('https://api.github.com/gists'+endpoint,{
-   ...options,cache:'no-store',redirect:'error',
-   headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+active.token,
-     'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'}
- });
- if(!response.ok)throw Error('GitHub returned '+response.status+'. Check your GitHub token and its gist permission.');
- return response.json();
-}
-async function syncGist(){
- if(!connection||syncing)return;
- syncing=true;
- const active=connection;
- const pending=new Map(pendingGistChanges);
- if(ui.now)ui.now.disabled=true;
- try{
-   const gist=await gistRequest(active);
-   if(gist.public!==false)throw Error('Use a secret Gist.');
-   const remoteFile=gist.files?.[gistFilename];
-   if(!remoteFile||remoteFile.truncated)throw Error('Use a dedicated Gist with an accessible folio.json file.');
-   const data=JSON.parse(remoteFile.content);
-   if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length&&data.version!==1)
-     throw Error('Use a folio.json file containing {} or a Folio sync file.');
-   const remote=cleanCatalog(data.books);
-   const entries=await libraryOperation('readonly',store=>store.getAll());
-   if(connection!==active)return;
-   const key=gistCacheKey(active.id);
-   const cached=cleanCatalog(get(key));
-   const local={};
-   for(const entry of entries){
-     local[entry.key]={title:entry.title,author:entry.author||'',sections:entry.sections||(book?.key===entry.key?book.pages.length:0)||get(entry.key+'-text-progress-v1')?.length-1||1,
-       added:entry.added,updated:entry.added};
-   }
-   const fromGitHub=mergeCatalog(remote,readClosureJournals(gist.files));
-   const fromDevice=mergeCatalog(cleanCatalog(local),cleanCatalog(Object.fromEntries(pending)));
-   const combined=mergeCatalog(mergeCatalog(fromGitHub,cached),fromDevice);
-   for(const [bookKey,entry] of Object.entries(combined)){
-     if(entry.removed)continue;
-     const saved=get(bookKey);
-     if(valid(saved,{key:bookKey,pages:{length:entry.sections}})&&saved.time>(entry.position?.time||0))entry.position=saved;
-     if(entry.position&&entry.position.time>(saved?.time||0))put(bookKey,entry.position);
-   }
-   const changed=JSON.stringify(combined)!==JSON.stringify(remote);
-   if(changed){
-     const content=JSON.stringify({version:1,books:combined});
-     if(new Blob([content]).size>950000)throw Error('The Folio sync file exceeds the supported size.');
-     await gistRequest(active,{method:'PATCH',body:JSON.stringify({files:{[gistFilename]:{content}}})});
-   }
-   if(connection!==active)return;
-   for(const [bookKey,entry] of pending){
-     if(pendingGistChanges.get(bookKey)===entry)pendingGistChanges.delete(bookKey);
-   }
-   put(key,mergeCatalog(combined,cleanCatalog(get(key))));
-   const newer=combined[book?.key]?.position;
-   if(book&&!busy&&!view.hidden&&valid(newer,book)&&newer.time>(position?.time||0)){
-     await applyPosition(newer);
-     notice('Loaded newer reading position');
-   }
-   if(!ui.home.hidden&&(changed||JSON.stringify(cached)!==JSON.stringify(combined)))await refreshLibrary();
-   if(connection===active){
-     active.connected=true;
-     put(gistTokenPreference,active.token);
-     ui.drive.toggleAttribute?.('data-connected',true);
-     if(ui.gistToken)ui.gistToken.value='';
-     state.textContent='Connected · Last synced at '+new Date().toLocaleTimeString();
-   }
- }catch(error){
-   if(connection===active){
-     const message=error instanceof SyntaxError?'The Folio sync file is invalid JSON.':error.message||'Could not sync.';
-     if(/^GitHub returned 401\b/.test(message)){
-       localStorage.removeItem(gistTokenPreference);
-       connection=null;
-       ui.drive.toggleAttribute?.('data-connected',false);
-       ui.stop.hidden=ui.now.hidden=true;
-     }
-     state.textContent=(connection?.connected?'Connected · ':'')+message;
-   }
- }finally{
-   syncing=false;
-   if(ui.now)ui.now.disabled=false;
- }
-}
-async function connectGist(token,savedId){
- if(syncing||ui.connect.disabled)return;
- if(!token){state.textContent='Enter a GitHub token.';return}
- ui.connect.disabled=true;
- pendingGistChanges.clear();
- ui.stop.hidden=ui.now.hidden=true;
- connection=null;
- state.textContent=savedId?'Reconnecting to Gist…':'Finding your Folio sync Gist…';
- try{
-   const id=savedId||await findOrCreateSyncGist(token,get(gistIdPreference));
-   connection={id,token};
-   put(gistIdPreference,id);
-   ui.stop.hidden=ui.now.hidden=false;
-   await syncGist();
- }catch(error){
-   state.textContent=error.message||'Could not connect to GitHub.';
- }finally{ui.connect.disabled=false}
-}
-ui.connect.onclick=()=>connectGist(ui.gistToken.value.trim());
-const gistDescription='Folio Sync';
-const isFolioGist=gist=>gist?.public===false&&/^[a-f0-9]{8,64}$/i.test(gist.id||'')&&
- Object.hasOwn(gist.files||{},gistFilename)&&Object.keys(gist.files).every(name=>name===gistFilename||closureJournalPattern.test(name));
-async function findOrCreateSyncGist(token,previousId,request=gistRequest){
- const auth={token};
- const candidates=[];
- for(let page=1;;page++){
-   const gists=await request(auth,{},'?per_page=100&page='+page);
-   if(!Array.isArray(gists))throw Error('GitHub returned an unexpected Gist list.');
-   const matching=gists.filter(isFolioGist);
-   const previous=matching.find(gist=>gist.id===previousId);
-   if(previous)return previous.id;
-   candidates.push(...matching);
-   if(gists.length<100)break;
- }
- const matching=candidates.find(gist=>gist.description===gistDescription)||candidates[0];
- if(matching)return matching.id;
- const gist=await request(auth,{method:'POST',body:JSON.stringify({
-   description:gistDescription,public:false,files:{[gistFilename]:{content:'{}'}}
- })},'');
- if(!isFolioGist(gist))throw Error('GitHub did not return a valid secret sync Gist.');
- return gist.id;
-}
-ui.stop.onclick=async()=>{
- const active=connection;
- if(!active)return;
- const confirmed=await confirmAction('Disconnect Gist sync?',
-   'Automatic sync will stop. You’ll need to enter your token again to reconnect.', 'Disconnect');
- if(!confirmed||connection!==active)return;
- localStorage.removeItem(gistTokenPreference);
- connection=null;
- ui.drive.toggleAttribute('data-connected',false);
- pendingGistChanges.clear();
- ui.stop.hidden=ui.now.hidden=true;
- state.textContent='Disconnected';
-};
-ui.now.onclick=()=>{
- if(!connection)return;
- state.textContent=connection.connected?'Connected · Syncing…':'Syncing…';
- syncGist();
-};
-document.addEventListener('visibilitychange',()=>{if(document.hidden)syncBeforeLeaving()});
-window.addEventListener('pagehide',syncBeforeLeaving);
-setInterval(()=>{if(!document.hidden)syncGist()},45000);
-window.addEventListener('focus',syncGist);
 ui.backup.onclick=()=>{
  if(!position)return notice('Open a book first');
  let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(position)],{type:'application/json'}));a.download=position.book+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 };
 ui.restore.onclick=()=>book?ui.json.click():notice('Open a book first');
 ui.json.onchange=async()=>{
- try{let v=JSON.parse(await ui.json.files[0].text());if(!valid(v,book))throw Error();v.time=Date.now();await applyPosition(v);stageReadingPosition();drive.hidden=true;notice('Reading position imported');syncGist()}
+ try{let v=JSON.parse(await ui.json.files[0].text());if(!valid(v,book))throw Error();v.time=Date.now();await applyPosition(v);ui.githubLibraryDialog.close();notice('Reading position imported');syncReadingProgress()}
  catch{notice('Choose a position file for this book.')}finally{ui.json.value=''}
 };
 let libraryDatabase;
@@ -1205,7 +959,7 @@ function confirmAction(title,description,action){
 }
 function confirmBookRemoval(title){
  return confirmAction('Remove this book?', 'Remove “'+title+'” from your library?'+
-   (get(gistIdPreference)?' This change will also sync to your book list on other devices.':''), 'Remove book');
+   (get('folio-github-library')?' Any copy in the private GitHub repository stays there.':''), 'Remove book');
 }
 async function refreshLibrary(){
  const version=++shelfVersion;
@@ -1270,7 +1024,7 @@ async function refreshLibrary(){
          open.append(progress);
        }
      }
-     open.onclick=()=>entry.file?openBook(entry.file,false):file.click();
+     open.onclick=()=>entry.file?openBook(entry.file,false,entry.cloudSource):file.click();
      const remove=document.createElement('button');
      remove.className='removeBook';
      remove.textContent='×';
@@ -1279,12 +1033,9 @@ async function refreshLibrary(){
        if(!await confirmBookRemoval(entry.title))return;
        try{
          await libraryOperation('readwrite',store=>store.delete(entry.key));
-         const id=get(gistIdPreference);
-         const tombstone={removed:true,updated:Date.now()};
-         if(id)put(gistCacheKey(id),{...cachedCatalog(),[entry.key]:tombstone});
-         stageGistEntry(entry.key,tombstone);
+         if(oldGistId)put(oldCatalogKey,{...cachedCatalog(),[entry.key]:{removed:true,updated:Date.now()}});
          await refreshLibrary();
-         queueGistSync();
+
        }
        catch{libraryMessage('Could not remove this book.')}
      };
@@ -1298,11 +1049,9 @@ async function refreshLibrary(){
 async function saveBook(entry){
  try{
    await libraryOperation('readwrite',store=>store.put(entry));
-   stageGistEntry(entry.key,{title:entry.title,author:entry.author||'',sections:entry.sections,
-     added:entry.added,updated:entry.added,position:get(entry.key)});
    libraryMessage('');
    await refreshLibrary();
-   queueGistSync();
+
  }catch{
    libraryMessage('This file could not be saved to the library.');
    notice('Book opened, but could not be saved to the library.');
@@ -1315,7 +1064,7 @@ ui.libraryButton.onclick=()=>{
  ui.home.hidden=false;ui.addHeader.hidden=false;ui.githubLibraryButton.hidden=false;
  ui.libraryButton.setAttribute('aria-current','page');
  document.body.classList.remove('reading');
- for(const element of [view,ui.bar,ui.contents,prefs,toc,drive])element.hidden=true;
+ for(const element of [view,ui.bar,ui.contents,prefs,toc])element.hidden=true;
  refreshLibrary();
 };
 refreshLibrary();
@@ -1396,22 +1145,28 @@ const defaultGithubLibrary='52stevehard/folio-books';
 const githubBookExtensions=new Set(['epub','pdf','docx','fb2','cbz','html','htm','xhtml','txt','text',
  'md','markdown','csv','tsv','log','srt','vtt','json','xml','yaml','yml',...imageMime.keys()]);
 const githubFileLimit=100*1024*1024;
-let githubLibrary=get(githubLibraryKey);
+const savedGithubLibrary=get(githubLibraryKey);
+let githubLibrary=savedGithubLibrary?{repo:savedGithubLibrary.repo,token:savedGithubLibrary.token}:null;
 let githubLibraryBusy=false;
 function githubRepositorySlug(value){
  const normalized=value.trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/i,'');
  return /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(normalized)?normalized:'';
 }
-async function githubLibraryRequest(library,suffix='',raw=false){
+async function githubLibraryRequest(library,suffix='',raw=false,options={}){
  const response=await fetch('https://api.github.com/repos/'+library.repo+suffix,{
-   cache:'no-store',redirect:'error',
+   ...options,cache:'no-store',redirect:'error',
    headers:{
      Authorization:'Bearer '+library.token,
      Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json',
-     'X-GitHub-Api-Version':'2022-11-28'
+     'X-GitHub-Api-Version':'2022-11-28',
+     ...(options.body?{'Content-Type':'application/json'}:{})
    }
  });
- if(!response.ok)throw Error('GitHub returned '+response.status+'. Check repository access and the read-only token.');
+ if(!response.ok){
+   const error=Error('GitHub returned '+response.status+'. Check repository access and token permissions.');
+   error.status=response.status;
+   throw error;
+ }
  return raw?response.blob():response.json();
 }
 function setGithubLibraryStatus(message){ui.githubLibraryStatus.textContent=message}
@@ -1420,6 +1175,10 @@ function renderGithubLibrary(){
  ui.githubLibraryActions.hidden=!githubLibrary;
  if(githubLibrary)ui.githubLibraryRepoLink.href='https://github.com/'+githubLibrary.repo;
  ui.githubLibraryRepo.value=githubLibrary?.repo||defaultGithubLibrary;
+ ui.githubLibraryUpload.hidden=!githubLibrary||view.hidden||!book?.file;
+ ui.githubLibraryUpload.disabled=githubLibraryBusy||book?.cloudSource?.repo===githubLibrary?.repo;
+ ui.githubLibraryUpload.textContent=book?.cloudSource&&book.cloudSource.repo===githubLibrary?.repo
+   ?'Already uploaded':'Upload this book';
 }
 async function refreshGithubLibrary(candidate=githubLibrary){
  if(!candidate||githubLibraryBusy)return;
@@ -1429,18 +1188,21 @@ async function refreshGithubLibrary(candidate=githubLibrary){
  try{
    const info=await githubLibraryRequest(candidate);
    if(info.private!==true)throw Error('Use a private repository for your books.');
+   candidate.verified=true;
+   candidate.branch=info.default_branch;
    if(candidate!==githubLibrary){
      githubLibrary=candidate;
-     put(githubLibraryKey,candidate);
+     put(githubLibraryKey,{repo:candidate.repo,token:candidate.token});
      ui.githubLibraryToken.value='';
      renderGithubLibrary();
    }
+   await syncReadingProgress();
    let tree;
    try{tree=await githubLibraryRequest(candidate,'/git/trees/'+encodeURIComponent(info.default_branch)+'?recursive=1')}
    catch(error){
      if(error.message.startsWith('GitHub returned 409.')){
        ui.githubLibraryFiles.replaceChildren();
-       setGithubLibraryStatus('No files yet. Use Manage files on GitHub to upload your books.');
+       setGithubLibraryStatus('No books yet. Open a local file, then use Upload this book. '+progressSyncNotice);
        return;
      }
      throw error;
@@ -1449,7 +1211,7 @@ async function refreshGithubLibrary(candidate=githubLibrary){
    if(githubLibrary!==candidate)return;
    const cached=new Map(local.filter(entry=>entry.cloudSource?.repo===candidate.repo)
      .map(entry=>[entry.cloudSource.sha,entry]));
-   const files=tree.tree.filter(entry=>entry.type==='blob'&&entry.mode!=='120000'&&
+   const files=tree.tree.filter(entry=>entry.type==='blob'&&entry.mode!=='120000'&&!entry.path.startsWith('.folio/')&&
      entry.size<=githubFileLimit&&githubBookExtensions.has(entry.path.split('.').pop().toLowerCase()));
    files.sort((a,b)=>a.path.localeCompare(b.path,undefined,{numeric:true}));
    const rows=files.map(entry=>{
@@ -1466,12 +1228,13 @@ async function refreshGithubLibrary(candidate=githubLibrary){
    });
    ui.githubLibraryFiles.replaceChildren(...rows);
    setGithubLibraryStatus((files.length?files.length+' books':'No supported books found')+
-     (tree.truncated?' · GitHub returned a partial file list.':''));
+     (tree.truncated?' · GitHub returned a partial file list.':'')+' · '+progressSyncNotice);
  }catch(error){
    setGithubLibraryStatus(error.message||'Could not load your books.');
  }finally{
    githubLibraryBusy=false;
    ui.githubLibraryConnect.disabled=ui.githubLibraryRefresh.disabled=false;
+   renderGithubLibrary();
  }
 }
 async function openGithubBook(library,branch,entry,cached,button){
@@ -1481,7 +1244,7 @@ async function openGithubBook(library,branch,entry,cached,button){
  try{
    if(cached?.file){
      ui.githubLibraryDialog.close();
-     await openBook(cached.file,false);
+     await openBook(cached.file,false,cached.cloudSource);
      return;
    }
    setGithubLibraryStatus('Fetching '+entry.path+'…');
@@ -1499,7 +1262,8 @@ async function openGithubBook(library,branch,entry,cached,button){
    button.disabled=false;
  }
 }
-ui.githubLibraryButton.onclick=()=>{
+ui.sync.onclick=ui.githubLibraryButton.onclick=()=>{
+ prefs.hidden=toc.hidden=true;
  renderGithubLibrary();
  ui.githubLibraryDialog.showModal();
  if(githubLibrary)refreshGithubLibrary();
@@ -1512,18 +1276,180 @@ ui.githubLibraryForm.onsubmit=event=>{
  refreshGithubLibrary({repo,token});
 };
 ui.githubLibraryRefresh.onclick=()=>refreshGithubLibrary();
-ui.githubLibraryDisconnect.onclick=()=>{
+ui.githubLibraryDisconnect.onclick=async()=>{
+ const active=githubLibrary;
+ if(!active||!await confirmAction('Disconnect GitHub Sync?',
+   'Folio will stop syncing reading progress and will clear the saved token.', 'Disconnect')||githubLibrary!==active)return;
  githubLibrary=null;
+ progressSnapshot=null;
  localStorage.removeItem(githubLibraryKey);
  ui.githubLibraryFiles.replaceChildren();
  setGithubLibraryStatus('Disconnected. Previously opened books are still in your local library.');
  renderGithubLibrary();
 };
 
-const savedGistToken=get(gistTokenPreference);
-if(typeof savedGistToken==='string'&&savedGistToken){
- const savedId=get(gistIdPreference);
- connectGist(savedGistToken,/^[a-f0-9]{8,64}$/i.test(savedId||'')?savedId:undefined);
+const progressPath='/contents/.folio/positions.json';
+let progressSnapshot=null;
+let progressSync=null;
+let progressDelay=null;
+let progressSyncNotice='';
+function normalizePositions(input){
+ const positions={};
+ for(const [key,record] of Object.entries(input||{})){
+   if(!/^folio-[0-9a-f]{32}$/.test(key)||!valid(record,{key,pages:{length:Infinity}})||record.time<=0)continue;
+   positions[key]={book:key,chapter:record.chapter,fraction:record.fraction,time:record.time};
+ }
+ return positions;
 }
+function mergePositions(remote,local){
+ const merged={...remote};
+ for(const [key,record] of Object.entries(local)){
+   if(!merged[key]||record.time>merged[key].time)merged[key]=record;
+ }
+ return merged;
+}
+function localReadingPositions(){
+ const local={};
+ for(let i=0;i<localStorage.length;i++){
+   const key=localStorage.key(i);
+   if(key&&/^folio-[0-9a-f]{32}$/.test(key))local[key]=get(key);
+ }
+ for(const [key,entry] of Object.entries(cachedCatalog())){
+   if(entry.position?.time>(local[key]?.time||0))local[key]=entry.position;
+ }
+ return normalizePositions(local);
+}
+function encodeBytes(bytes){
+ const blocks=[];
+ const blockSize=24*1024;
+ for(let i=0;i<bytes.length;i+=blockSize){
+   blocks.push(btoa(String.fromCharCode(...bytes.subarray(i,i+blockSize))));
+ }
+ return blocks.join('');
+}
+function progressWriteBody(remote,positions){
+ return JSON.stringify({
+   message:'Sync Folio reading positions',
+   content:encodeBytes(new TextEncoder().encode(JSON.stringify({version:1,positions}))),
+   ...(remote.sha?{sha:remote.sha}:{})
+ });
+}
+async function readRepositoryProgress(library){
+ try{
+   const result=await githubLibraryRequest(library,progressPath+'?ref='+encodeURIComponent(library.branch));
+   if(result.encoding!=='base64'||typeof result.content!=='string'||typeof result.sha!=='string'){
+     throw Error('Reading progress file could not be read.');
+   }
+   const data=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(result.content),ch=>ch.charCodeAt(0))));
+   if(data?.version!==1||!data.positions||Array.isArray(data.positions))throw Error('Reading progress file has an unsupported format.');
+   return {sha:result.sha,positions:normalizePositions(data.positions)};
+ }catch(error){
+   if(error.status!==404)throw error;
+   return {sha:null,positions:{}};
+ }
+}
+function syncReadingProgress(){
+ const library=githubLibrary;
+ if(!library?.verified||progressSync||closeProgressWrite)return progressSync;
+ progressSync=(async()=>{
+   try{
+     for(let attempt=0;attempt<2;attempt++){
+       const remote=await readRepositoryProgress(library);
+       if(githubLibrary!==library)return;
+       const positions=mergePositions(remote.positions,localReadingPositions());
+       const changed=!remote.sha||JSON.stringify(positions)!==JSON.stringify(remote.positions);
+       progressSnapshot={library,...remote};
+       if(changed){
+         try{
+           const result=await githubLibraryRequest(library,progressPath,false,{method:'PUT',body:progressWriteBody(remote,positions)});
+           if(githubLibrary!==library)return;
+           progressSnapshot={library,sha:result.content?.sha,positions};
+         }catch(error){
+           if(attempt===0&&(error.status===409||error.status===422))continue;
+           throw error;
+         }
+       }
+       for(const [key,record] of Object.entries(positions)){
+         if(record.time>(get(key)?.time||0))put(key,record);
+       }
+       const newest=positions[book?.key];
+       if(book&&!busy&&!view.hidden&&valid(newest,book)&&newest.time>(position?.time||0))await applyPosition(newest);
+       localStorage.removeItem('folio-gist-token');
+       progressSyncNotice='Reading progress synced at '+new Date().toLocaleTimeString()+'.';
+       return;
+     }
+   }catch(error){
+     progressSyncNotice=error.status===403||error.status===404
+       ?'Reading progress needs Contents: Read and write. Disconnect and reconnect with an updated token.'
+       :error.message||'Could not sync reading progress.';
+   }finally{progressSync=null}
+ })();
+ return progressSync;
+}
+function queueReadingSync(){
+ clearTimeout(progressDelay);
+ progressDelay=setTimeout(syncReadingProgress,10000);
+}
+let closeProgressWrite=false;
+function syncBeforeLeaving(){
+ if(progressFrame!==null){
+   cancelAnimationFrame(progressFrame);
+   progressFrame=null;
+   progress();
+ }
+ const snapshot=progressSnapshot;
+ if(!snapshot?.sha||snapshot.library!==githubLibrary||progressSync||closeProgressWrite)return;
+ const positions=mergePositions(snapshot.positions,localReadingPositions());
+ if(JSON.stringify(snapshot.positions)===JSON.stringify(positions))return;
+ const body=progressWriteBody(snapshot,positions);
+ if(new Blob([body]).size>60000){syncReadingProgress();return}
+ closeProgressWrite=true;
+ githubLibraryRequest(snapshot.library,progressPath,false,{method:'PUT',body,keepalive:true}).then(result=>{
+   if(progressSnapshot===snapshot)progressSnapshot={library:snapshot.library,sha:result.content?.sha,positions};
+ }).catch(()=>{}).finally(()=>{closeProgressWrite=false});
+}
+ui.githubLibraryUpload.onclick=async()=>{
+ const library=githubLibrary;
+ const current=book;
+ if(!library?.verified||githubLibraryBusy||view.hidden||!current?.file||current.cloudSource?.repo===library.repo)return;
+ if(current.file.size>githubFileLimit){setGithubLibraryStatus('This file exceeds GitHub’s 100 MiB limit.');return}
+ if(current.file.name.includes('/')||current.file.name.includes(String.fromCharCode(92))||current.file.name.startsWith('.')){
+   setGithubLibraryStatus('Rename this file before uploading it.');return;
+ }
+ const confirmed=await confirmAction('Upload this book?',
+   'Send “'+current.file.name+'” to the private repository '+library.repo+'?', 'Upload book');
+ if(!confirmed||githubLibrary!==library||book!==current||githubLibraryBusy)return;
+ githubLibraryBusy=true;
+ ui.githubLibraryUpload.disabled=true;
+ setGithubLibraryStatus('Uploading '+current.file.name+'…');
+ let uploaded=false;
+ try{
+   const content=encodeBytes(new Uint8Array(await current.file.arrayBuffer()));
+   if(githubLibrary!==library)return;
+   const response=await githubLibraryRequest(library,'/contents/'+encodeURIComponent(current.file.name),false,{
+     method:'PUT',body:JSON.stringify({message:'Add book to Folio library',content})
+   });
+   const cloudSource={repo:library.repo,sha:response.content.sha};
+   current.cloudSource=cloudSource;
+   uploaded=true;
+   const entry=await libraryOperation('readonly',store=>store.get(current.key));
+   if(entry)await libraryOperation('readwrite',store=>store.put({...entry,cloudSource}));
+   setGithubLibraryStatus('Uploaded to your private library.');
+ }catch(error){
+   setGithubLibraryStatus(uploaded?'Uploaded. Folio could not update the local library cache.':
+     error.status===403||error.status===404?'Upload needs Contents: Read and write. Disconnect and reconnect with an updated token.':
+     error.status===409||error.status===422?'GitHub could not add this file. If the name already exists, rename your local file and reopen it.':
+     error.message||'Could not upload this book.');
+ }finally{
+   githubLibraryBusy=false;
+   renderGithubLibrary();
+ }
+ if(uploaded&&githubLibrary===library)refreshGithubLibrary();
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)syncBeforeLeaving()});
+window.addEventListener('pagehide',syncBeforeLeaving);
+window.addEventListener('focus',syncReadingProgress);
+setInterval(()=>{if(!document.hidden)syncReadingProgress()},45000);
+if(githubLibrary)refreshGithubLibrary();
 </script></html>
 
