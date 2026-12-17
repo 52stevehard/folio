@@ -144,10 +144,21 @@ body.focusMode :is(#view,.pageMeasure) { top: max(12px,env(safe-area-inset-top))
 .pdfReader { display: flex; flex-direction: column; width: 100%; height: 100%; gap: .4rem }
 .pdfReader iframe { display: block; border: 0; width: 100%; flex: 1; min-height: 0 }
 :is(#view,.pageMeasure)[data-native-pdf] { width: 88vw; max-width: none; left: 50%; right: auto; margin: 0; transform: translateX(-50%) }
+#githubLibraryDialog { width: min(36rem,calc(100% - 2rem)); max-height: 85dvh; border: 1px solid var(--rule); border-radius: 12px; padding: 1.2rem; background: var(--paper); color: var(--ink) }
+#githubLibraryDialog::backdrop { background: #141a1880 }
+#githubLibraryDialog h2 { font: 1.35rem var(--serif); margin: 0 }
+.githubLibraryHeader,.githubLibraryActions { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap }
+#githubLibraryDialog p { color: var(--muted) }
+#githubLibraryForm label { display: grid; gap: .3rem }
+#githubLibraryForm input { width: 100%; background: var(--paper); color: var(--ink); border: 1px solid var(--rule); border-radius: 6px; padding: .45rem; font: inherit }
+#githubLibraryFiles { list-style: none; padding: 0; margin: .5rem 0 0 }
+#githubLibraryFiles button { width: 100%; text-align: left; overflow-wrap: anywhere; border-top: 1px solid var(--rule) }
+#githubLibraryFiles small { display: block; color: var(--muted) }
+#githubLibraryDialog a { color: var(--accent) }
 </style>
 <header><button id="libraryButton" aria-current="page">Library</button>
 <button id="contents" hidden title="Contents" aria-label="Contents">Contents</button><span id="titleText"></span>
-<button id="addHeader">Open</button><button id="sync" title="GitHub Gist sync">Sync</button><button id="settings" title="Reading settings" aria-label="Reading settings">Aa</button></header>
+<button id="addHeader">Open</button><button id="githubLibraryButton">GitHub books</button><button id="sync" title="GitHub Gist sync">Sync</button><button id="settings" title="Reading settings" aria-label="Reading settings">Aa</button></header>
 <input id="file" type="file" hidden>
 <section id="home" aria-label="Library">
 <div id="empty"><h1 id="libraryHeading">Your library is empty</h1><p>Drop a book or document here or choose one from your device.</p><button class="primary" id="choose">Open</button></div>
@@ -206,6 +217,26 @@ body.focusMode :is(#view,.pageMeasure) { top: max(12px,env(safe-area-inset-top))
 <label class="themeOption"><input type="radio" name="reader-theme" value="night"><span class="themePreview" data-preview="night" aria-hidden="true">Aa</span><span class="themeName">Dark</span></label>
 </div></fieldset>
 </aside>
+<dialog id="githubLibraryDialog" aria-labelledby="githubLibraryHeading">
+<div class="githubLibraryHeader">
+<h2 id="githubLibraryHeading">GitHub Library</h2>
+<form method="dialog"><button>Close</button></form>
+</div>
+<form id="githubLibraryForm">
+<p>Use a private repository. Create a fine-grained GitHub token for that repository with <b>Contents: Read-only</b>.</p>
+<p><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a read-only GitHub token</a></p>
+<label>Repository <input id="githubLibraryRepo" placeholder="owner/repository" required autocomplete="off" spellcheck="false"></label>
+<label>Token <input id="githubLibraryToken" type="password" required autocomplete="off"></label>
+<button class="primary" id="githubLibraryConnect">Connect</button>
+</form>
+<p id="githubLibraryStatus" role="status"></p>
+<div id="githubLibraryActions" class="githubLibraryActions" hidden>
+<a id="githubLibraryRepoLink" target="_blank" rel="noopener noreferrer">Manage files on GitHub</a>
+<button id="githubLibraryRefresh">Refresh</button>
+<button id="githubLibraryDisconnect">Disconnect</button>
+</div>
+<ul id="githubLibraryFiles" aria-label="Books in your private repository"></ul>
+</dialog>
 <dialog id="confirmDialog" aria-labelledby="confirmHeading" aria-describedby="confirmDescription">
 <form method="dialog">
 <h2 id="confirmHeading">Remove this book?</h2>
@@ -369,7 +400,7 @@ async function loadDocument(f,extension){
  throw Error('Unsupported format');
 }
 let openVersion=0;
-async function openBook(f, addToLibrary=true){
+async function openBook(f, addToLibrary=true, cloudSource=null){
  if(!f)return;
  const version=++openVersion;
  const extension=f.name.includes('.')?f.name.split('.').at(-1).toLowerCase():'';
@@ -392,7 +423,7 @@ async function openBook(f, addToLibrary=true){
  let scanned=get(key+'-contents-v1');
  book.scanned=Array.isArray(scanned)?scanned:null;
  renderContents(get(key+'-contents-enabled')===false?null:book.scanned);
- ui.home.hidden=true;ui.addHeader.hidden=true;ui.libraryButton.removeAttribute('aria-current');document.body.classList.add('reading');for(let e of [view,ui.bar,ui.contents])e.hidden=false;
+ ui.home.hidden=true;ui.addHeader.hidden=true;ui.githubLibraryButton.hidden=true;ui.libraryButton.removeAttribute('aria-current');document.body.classList.add('reading');for(let e of [view,ui.bar,ui.contents])e.hidden=false;
  ui.titleText.textContent=title;document.title=title+' · Folio';
  ui.contents.hidden=Boolean(pdf);
  ui.bar.hidden=Boolean(pdf);
@@ -402,14 +433,16 @@ async function openBook(f, addToLibrary=true){
  if(addToLibrary){
    let cover;
    if(coverPath)try{cover=await imageBlob(z,coverPath,mediaTypes)}catch{}
-   saveBook({key,title,author,cover,sections:pages.length,file:f,added:Date.now()});
+   await saveBook({key,title,author,cover,sections:pages.length,file:f,added:Date.now(),cloudSource});
  }
  }catch(error){
    if(version!==openVersion)return;
    notice(error.message==='Unsupported format'
      ?'Unsupported file type. Try EPUB, PDF, DOCX, TXT, Markdown, HTML, FB2, CBZ, or an image.'
      :'Could not read this file. It may be damaged or protected.');
+   return false;
  }
+ return true;
 }
 const japaneseSerif='"Yu Mincho","Hiragino Mincho ProN","Noto Serif JP",serif';
 const japaneseSans='"Yu Gothic","Hiragino Sans","Meiryo","Noto Sans JP",sans-serif';
@@ -1279,7 +1312,7 @@ ui.libraryButton.onclick=()=>{
  loadReadingSettings();
  ui.titleText.textContent='';
  document.title='Folio · Reader';
- ui.home.hidden=false;ui.addHeader.hidden=false;
+ ui.home.hidden=false;ui.addHeader.hidden=false;ui.githubLibraryButton.hidden=false;
  ui.libraryButton.setAttribute('aria-current','page');
  document.body.classList.remove('reading');
  for(const element of [view,ui.bar,ui.contents,prefs,toc,drive])element.hidden=true;
@@ -1358,6 +1391,135 @@ for(const option of themeOptions)option.onchange=()=>{
 systemColors.addEventListener('change',()=>{if(selectedTheme==='system')applyTheme()});
 loadReadingSettings();
 style();
+const githubLibraryKey='folio-github-library';
+const defaultGithubLibrary='52stevehard/folio-books';
+const githubBookExtensions=new Set(['epub','pdf','docx','fb2','cbz','html','htm','xhtml','txt','text',
+ 'md','markdown','csv','tsv','log','srt','vtt','json','xml','yaml','yml',...imageMime.keys()]);
+const githubFileLimit=100*1024*1024;
+let githubLibrary=get(githubLibraryKey);
+let githubLibraryBusy=false;
+function githubRepositorySlug(value){
+ const normalized=value.trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/i,'');
+ return /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+$/i.test(normalized)?normalized:'';
+}
+async function githubLibraryRequest(library,suffix='',raw=false){
+ const response=await fetch('https://api.github.com/repos/'+library.repo+suffix,{
+   cache:'no-store',redirect:'error',
+   headers:{
+     Authorization:'Bearer '+library.token,
+     Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json',
+     'X-GitHub-Api-Version':'2022-11-28'
+   }
+ });
+ if(!response.ok)throw Error('GitHub returned '+response.status+'. Check repository access and the read-only token.');
+ return raw?response.blob():response.json();
+}
+function setGithubLibraryStatus(message){ui.githubLibraryStatus.textContent=message}
+function renderGithubLibrary(){
+ ui.githubLibraryForm.hidden=Boolean(githubLibrary);
+ ui.githubLibraryActions.hidden=!githubLibrary;
+ if(githubLibrary)ui.githubLibraryRepoLink.href='https://github.com/'+githubLibrary.repo;
+ ui.githubLibraryRepo.value=githubLibrary?.repo||defaultGithubLibrary;
+}
+async function refreshGithubLibrary(candidate=githubLibrary){
+ if(!candidate||githubLibraryBusy)return;
+ githubLibraryBusy=true;
+ ui.githubLibraryConnect.disabled=ui.githubLibraryRefresh.disabled=true;
+ setGithubLibraryStatus('Loading books…');
+ try{
+   const info=await githubLibraryRequest(candidate);
+   if(info.private!==true)throw Error('Use a private repository for your books.');
+   if(candidate!==githubLibrary){
+     githubLibrary=candidate;
+     put(githubLibraryKey,candidate);
+     ui.githubLibraryToken.value='';
+     renderGithubLibrary();
+   }
+   let tree;
+   try{tree=await githubLibraryRequest(candidate,'/git/trees/'+encodeURIComponent(info.default_branch)+'?recursive=1')}
+   catch(error){
+     if(error.message.startsWith('GitHub returned 409.')){
+       ui.githubLibraryFiles.replaceChildren();
+       setGithubLibraryStatus('No files yet. Use Manage files on GitHub to upload your books.');
+       return;
+     }
+     throw error;
+   }
+   const local=await libraryOperation('readonly',store=>store.getAll());
+   if(githubLibrary!==candidate)return;
+   const cached=new Map(local.filter(entry=>entry.cloudSource?.repo===candidate.repo)
+     .map(entry=>[entry.cloudSource.sha,entry]));
+   const files=tree.tree.filter(entry=>entry.type==='blob'&&entry.mode!=='120000'&&
+     entry.size<=githubFileLimit&&githubBookExtensions.has(entry.path.split('.').pop().toLowerCase()));
+   files.sort((a,b)=>a.path.localeCompare(b.path,undefined,{numeric:true}));
+   const rows=files.map(entry=>{
+     const row=document.createElement('li');
+     const button=document.createElement('button');
+     button.type='button';
+     button.textContent=entry.path;
+     const status=document.createElement('small');
+     status.textContent=cached.has(entry.sha)?'Available on this device':'Fetch on first open';
+     button.append(status);
+     button.onclick=()=>openGithubBook(candidate,info.default_branch,entry,cached.get(entry.sha),button);
+     row.append(button);
+     return row;
+   });
+   ui.githubLibraryFiles.replaceChildren(...rows);
+   setGithubLibraryStatus((files.length?files.length+' books':'No supported books found')+
+     (tree.truncated?' · GitHub returned a partial file list.':''));
+ }catch(error){
+   setGithubLibraryStatus(error.message||'Could not load your books.');
+ }finally{
+   githubLibraryBusy=false;
+   ui.githubLibraryConnect.disabled=ui.githubLibraryRefresh.disabled=false;
+ }
+}
+async function openGithubBook(library,branch,entry,cached,button){
+ if(githubLibrary!==library||githubLibraryBusy)return;
+ githubLibraryBusy=true;
+ button.disabled=true;
+ try{
+   if(cached?.file){
+     ui.githubLibraryDialog.close();
+     await openBook(cached.file,false);
+     return;
+   }
+   setGithubLibraryStatus('Fetching '+entry.path+'…');
+   const path=entry.path.split('/').map(encodeURIComponent).join('/');
+   const content=await githubLibraryRequest(library,'/contents/'+path+'?ref='+encodeURIComponent(branch),true);
+   if(githubLibrary!==library||!ui.githubLibraryDialog.open)return;
+   if(content.size!==entry.size)throw Error('The file changed or GitHub returned incomplete data. Refresh the list and try again.');
+   const file=new File([content],entry.path.split('/').at(-1),{type:content.type});
+   ui.githubLibraryDialog.close();
+   await openBook(file,true,{repo:library.repo,sha:entry.sha});
+ }catch(error){
+   setGithubLibraryStatus(error.message||'Could not open this book.');
+ }finally{
+   githubLibraryBusy=false;
+   button.disabled=false;
+ }
+}
+ui.githubLibraryButton.onclick=()=>{
+ renderGithubLibrary();
+ ui.githubLibraryDialog.showModal();
+ if(githubLibrary)refreshGithubLibrary();
+};
+ui.githubLibraryForm.onsubmit=event=>{
+ event.preventDefault();
+ const repo=githubRepositorySlug(ui.githubLibraryRepo.value);
+ const token=ui.githubLibraryToken.value.trim();
+ if(!repo||!token){setGithubLibraryStatus('Enter the private repository and a GitHub token.');return}
+ refreshGithubLibrary({repo,token});
+};
+ui.githubLibraryRefresh.onclick=()=>refreshGithubLibrary();
+ui.githubLibraryDisconnect.onclick=()=>{
+ githubLibrary=null;
+ localStorage.removeItem(githubLibraryKey);
+ ui.githubLibraryFiles.replaceChildren();
+ setGithubLibraryStatus('Disconnected. Previously opened books are still in your local library.');
+ renderGithubLibrary();
+};
+
 const savedGistToken=get(gistTokenPreference);
 if(typeof savedGistToken==='string'&&savedGistToken){
  const savedId=get(gistIdPreference);
